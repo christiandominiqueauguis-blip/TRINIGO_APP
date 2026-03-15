@@ -1,3 +1,9 @@
+import { AntDesign, Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Google from "expo-auth-session/providers/google";
+import { useFocusEffect, useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import React, { useState } from "react";
 import {
   Animated,
   Image,
@@ -9,11 +15,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter, useFocusEffect } from "expo-router";
-import React, { useState } from "react";
 import LoadingModal from "../../components/LoadingModal";
 import { API_BASE_URL } from "../config/api";
+
+WebBrowser.maybeCompleteAuthSession();
 
 export default function Login() {
   const router = useRouter();
@@ -30,16 +35,72 @@ export default function Login() {
   const passwordLabelAnim = React.useRef(new Animated.Value(0)).current;
   const [loadingMessage, setLoadingMessage] = useState("");
 
+  const [request, response, promptAsync] = Google.useAuthRequest({
+    webClientId:
+      "543524631916-7g33rme2mhdek0emrff25agu9d109rjj.apps.googleusercontent.com",
+    androidClientId:
+      "543524631916-7g33rme2mhdek0emrff25agu9d109rjj.apps.googleusercontent.com",
+  });
+
+  React.useEffect(() => {
+    handleGoogleResponse();
+  }, [response]);
+
+  const handleGoogleResponse = async () => {
+    if (response?.type === "success") {
+      const { authentication } = response;
+      try {
+        setLoadingMessage("Signing in with Google...");
+        setLoading(true);
+
+        const userInfoRes = await fetch(
+          "https://www.googleapis.com/userinfo/v2/me",
+          {
+            headers: { Authorization: `Bearer ${authentication?.accessToken}` },
+          },
+        );
+        const userInfo = await userInfoRes.json();
+
+        const backendRes = await fetch(`${API_BASE_URL}/api/auth/google`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            googleId: userInfo.id,
+            email: userInfo.email,
+            fullName: userInfo.name,
+            profileImage: userInfo.picture,
+          }),
+        });
+
+        const data = await backendRes.json();
+
+        if (backendRes.ok) {
+          await AsyncStorage.setItem("sessionId", data.sessionId);
+          setTimeout(() => {
+            setLoading(false);
+            router.replace("/home");
+          }, 1000);
+        } else {
+          setError(data.message || "Google sign-in failed");
+          setLoading(false);
+        }
+      } catch {
+        setError("Google sign-in failed. Please try again.");
+        setLoading(false);
+      }
+    }
+  };
+
   useFocusEffect(
-  React.useCallback(() => {
-    setEmail("");
-    setPassword("");
-    setError("");
-    setEmailError("");
-    setPasswordError("");
-    setShowPassword(false);
-  }, [])
-);
+    React.useCallback(() => {
+      setEmail("");
+      setPassword("");
+      setError("");
+      setEmailError("");
+      setPasswordError("");
+      setShowPassword(false);
+    }, []),
+  );
 
   React.useEffect(() => {
     Animated.timing(emailLabelAnim, {
@@ -153,10 +214,10 @@ export default function Login() {
           }
           value={email}
           onChangeText={(text) => {
-  setEmail(text);
-  setEmailError("");
-  setError("");
-}}
+            setEmail(text);
+            setEmailError("");
+            setError("");
+          }}
           autoCapitalize="none"
           keyboardType="email-address"
           onFocus={() => setEmailFocused(true)}
@@ -195,10 +256,10 @@ export default function Login() {
             }
             value={password}
             onChangeText={(text) => {
-  setPassword(text);
-  setPasswordError("");
-  setError("");
-}}
+              setPassword(text);
+              setPasswordError("");
+              setError("");
+            }}
             secureTextEntry={!showPassword}
             onFocus={() => setPasswordFocused(true)}
             onBlur={() => setPasswordFocused(false)}
@@ -235,22 +296,44 @@ export default function Login() {
             setLoading(true);
 
             setTimeout(() => {
-  setEmail("");
-  setPassword("");
-  setError("");
-  setEmailError("");
-  setPasswordError("");
-  setShowPassword(false);
+              setEmail("");
+              setPassword("");
+              setError("");
+              setEmailError("");
+              setPasswordError("");
+              setShowPassword(false);
 
-  setLoading(false);
-  router.replace("/basic_info");
-}, 1500);
+              setLoading(false);
+              router.replace("/basic_info");
+            }, 1500);
           }}
         >
           Register
         </Text>
-
       </Text>
+
+      <View style={styles.dividerRow}>
+        <View style={styles.dividerLine} />
+        <Text style={styles.dividerText}>or</Text>
+        <View style={styles.dividerLine} />
+      </View>
+
+      <TouchableOpacity
+        style={[
+          styles.googleButton,
+          (!request || loading) && styles.buttonDisabled,
+        ]}
+        onPress={() => promptAsync()}
+        disabled={!request || loading}
+      >
+        <AntDesign
+          name="google"
+          size={20}
+          color="#EA4335"
+          style={styles.googleIcon}
+        />
+        <Text style={styles.googleButtonText}>Sign in with Google</Text>
+      </TouchableOpacity>
 
       <LoadingModal visible={loading} message={loadingMessage} />
     </KeyboardAvoidingView>
@@ -378,5 +461,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#116735",
     zIndex: 1,
+  },
+
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: 16,
+  },
+
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#ddd",
+  },
+
+  dividerText: {
+    marginHorizontal: 10,
+    fontSize: 13,
+    color: "#999",
+  },
+
+  googleButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#ddd",
+    borderRadius: 25,
+    padding: 14,
+    backgroundColor: "#fff",
+  },
+
+  googleIcon: {
+    marginRight: 10,
+  },
+
+  googleButtonText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#333",
   },
 });
