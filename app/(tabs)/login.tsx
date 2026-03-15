@@ -42,63 +42,69 @@ export default function Login() {
       "543524631916-7g33rme2mhdek0emrff25agu9d109rjj.apps.googleusercontent.com",
   });
 
+  // Only true after the user explicitly taps "Sign in with Google"
+  const isAuthInitiated = React.useRef(false);
+
+  // Only handle response if user actually pressed the button
   React.useEffect(() => {
+    if (!isAuthInitiated.current) return;
     handleGoogleResponse();
   }, [response]);
 
   const handleGoogleResponse = async () => {
-    if (response?.type === "success") {
-      const { authentication } = response;
-      try {
-        setLoadingMessage("Signing in with Google...");
-        setLoading(true);
+    if (response?.type !== "success") return;
+    const { authentication } = response;
+    try {
+      setLoadingMessage("Signing in with Google...");
+      setLoading(true);
 
-        const userInfoRes = await fetch(
-          "https://www.googleapis.com/userinfo/v2/me",
-          {
-            headers: { Authorization: `Bearer ${authentication?.accessToken}` },
-          },
-        );
-        const userInfo = await userInfoRes.json();
+      const userInfoRes = await fetch(
+        "https://www.googleapis.com/userinfo/v2/me",
+        { headers: { Authorization: `Bearer ${authentication?.accessToken}` } },
+      );
+      const userInfo = await userInfoRes.json();
 
-        const backendRes = await fetch(`${API_BASE_URL}/api/auth/google`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            googleId: userInfo.id,
-            email: userInfo.email,
-            fullName: userInfo.name,
-            profileImage: userInfo.picture,
-          }),
-        });
+      const backendRes = await fetch(`${API_BASE_URL}/api/auth/google`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          googleId: userInfo.id,
+          email: userInfo.email,
+          fullName: userInfo.name,
+          profileImage: userInfo.picture,
+        }),
+      });
 
-        const data = await backendRes.json();
+      const data = await backendRes.json();
 
-        if (backendRes.ok) {
-          await AsyncStorage.setItem("sessionId", data.sessionId);
-          setTimeout(() => {
-            setLoading(false);
-            router.replace("/home");
-          }, 1000);
-        } else {
-          setError(data.message || "Google sign-in failed");
+      if (backendRes.ok) {
+        await AsyncStorage.setItem("sessionId", data.sessionId);
+        setTimeout(() => {
           setLoading(false);
-        }
-      } catch {
-        setError("Google sign-in failed. Please try again.");
+          router.replace("/home");
+        }, 1000);
+      } else {
+        setError(data.message || "Google sign-in failed");
         setLoading(false);
       }
+    } catch {
+      setError("Google sign-in failed. Please try again.");
+      setLoading(false);
     }
   };
 
   useFocusEffect(
     React.useCallback(() => {
+      // Reset all form state every time this screen comes into focus
       setEmail("");
       setPassword("");
       setError("");
       setEmailError("");
       setPasswordError("");
       setShowPassword(false);
+      setLoading(false);
+      setLoadingMessage("");
+      isAuthInitiated.current = false; // clear so stale response never auto-navigates
     }, []),
   );
 
@@ -323,7 +329,10 @@ export default function Login() {
           styles.googleButton,
           (!request || loading) && styles.buttonDisabled,
         ]}
-        onPress={() => promptAsync()}
+        onPress={() => {
+          isAuthInitiated.current = true;
+          promptAsync();
+        }}
         disabled={!request || loading}
       >
         <AntDesign
