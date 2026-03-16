@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { useRouter } from "expo-router";
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = {
   active: "home" | "calendar" | "profile";
@@ -16,6 +17,7 @@ const NAV_ITEMS = [
 
 export default function BottomNav({ active, onNavigate }: Props) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const handlePress = (key: "home" | "calendar" | "profile") => {
     if (key === "home") {
@@ -56,18 +58,20 @@ export default function BottomNav({ active, onNavigate }: Props) {
     </View>
   );
 
+  const bottomPad = { paddingBottom: insets.bottom > 0 ? insets.bottom : 12 };
+
   if (Platform.OS === "ios") {
     return (
-      <BlurView intensity={60} tint="dark" style={styles.container}>
+      <BlurView intensity={60} tint="dark" style={[styles.container, bottomPad]}>
         <View style={styles.glassOverlay} />
         {Inner}
       </BlurView>
     );
   }
 
-  // Android fallback — BlurView doesn't blur on Android, use semi-transparent bg
+  // Android — add bottom inset so nav bar doesn't cover the tab bar
   return (
-    <View style={[styles.container, styles.androidContainer]}>
+    <View style={[styles.container, styles.androidContainer, bottomPad]}>
       {Inner}
     </View>
   );
@@ -98,7 +102,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-around",
     paddingVertical: 10,
-    paddingBottom: Platform.OS === "ios" ? 24 : 10,
   },
 
   navItem: {

@@ -4,9 +4,9 @@ import { useNavigation } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Image, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import BottomNav from "../../components/BottomNav";
-import { API_BASE_URL } from "../config/api";
+import { API_BASE_URL } from "../../config/api";
 import LoadingModal from "../../components/LoadingModal";
 
 export default function Profile() {
@@ -28,9 +28,11 @@ export default function Profile() {
   }, 1200);
 };
 
-const handleLogoutWithLoading = () => {
+const handleLogoutWithLoading = async () => {
   setLoadingMessage("Logging you out...");
   setLoading(true);
+
+  await AsyncStorage.removeItem("sessionId");
 
   setTimeout(() => {
     setLoading(false);
@@ -61,7 +63,12 @@ const handleLogoutWithLoading = () => {
       setEmail(data.email);
 
       if (data.profileImage) {
-        setImage(`${API_BASE_URL}${data.profileImage}`);
+        // Google images are full URLs; uploaded images are /uploads/... paths
+        setImage(
+          data.profileImage.startsWith("http")
+            ? data.profileImage
+            : `${API_BASE_URL}${data.profileImage}`
+        );
       }
     };
 
@@ -73,12 +80,12 @@ const handleLogoutWithLoading = () => {
   // =====================
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ["images"],
       quality: 0.7,
     });
 
     if (!result.canceled) {
-      uploadImage(result.assets[0].uri);
+      await uploadImage(result.assets[0].uri);
     }
   };
 
@@ -86,25 +93,36 @@ const handleLogoutWithLoading = () => {
     const sessionId = await AsyncStorage.getItem("sessionId");
     if (!sessionId) return;
 
-    const formData = new FormData();
-    formData.append("image", {
-      uri,
-      name: "profile.jpg",
-      type: "image/jpeg",
-    } as any);
+    setLoadingMessage("Updating profile photo...");
+    setLoading(true);
 
-    const res = await fetch(`${API_BASE_URL}/api/profile/upload/${sessionId}`, {
-      method: "POST",
-      body: formData,
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    try {
+      const formData = new FormData();
+      formData.append("image", {
+        uri,
+        name: "profile.jpg",
+        type: "image/jpeg",
+      } as any);
 
-    const data = await res.json();
-    setImage(`${API_BASE_URL}${data.image}`);
+      const res = await fetch(`${API_BASE_URL}/api/profile/upload/${sessionId}`, {
+        method: "POST",
+        body: formData,
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        setImage(`${API_BASE_URL}${data.image}`);
+      }
+    } finally {
+      setLoading(false);
+      setLoadingMessage("");
+    }
   };
 
   return (
     <View style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
       <Text style={styles.header}>TriniGo</Text>
 
       <View style={{ flex: 1 }}>

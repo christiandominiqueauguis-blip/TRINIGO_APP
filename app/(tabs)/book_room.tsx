@@ -13,7 +13,7 @@ import BottomNav from "../../components/BottomNav";
 import * as ImagePicker from "expo-image-picker";
 import { Image } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { API_BASE_URL } from "../config/api";
+import { API_BASE_URL } from "../../config/api";
 import LoadingModal from "../../components/LoadingModal";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -73,7 +73,7 @@ export default function BookRoom() {
   }
 
   const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ImagePicker.MediaTypeOptions.Images,
+    mediaTypes: ["images"],
     allowsEditing: true,
     quality: 1,
   });

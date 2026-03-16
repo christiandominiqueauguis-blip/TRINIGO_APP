@@ -1,13 +1,14 @@
-import { AntDesign, Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
+import Svg, { Path } from "react-native-svg";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Google from "expo-auth-session/providers/google";
+import { GoogleSignin, statusCodes } from "@react-native-google-signin/google-signin";
 import { useFocusEffect, useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import React, { useState } from "react";
 import {
   Animated,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -16,9 +17,12 @@ import {
   View,
 } from "react-native";
 import LoadingModal from "../../components/LoadingModal";
-import { API_BASE_URL } from "../config/api";
+import { API_BASE_URL } from "../../config/api";
 
-WebBrowser.maybeCompleteAuthSession();
+GoogleSignin.configure({
+  webClientId:
+    "543524631916-7g33rme2mhdek0emrff25agu9d109rjj.apps.googleusercontent.com",
+});
 
 export default function Login() {
   const router = useRouter();
@@ -34,46 +38,43 @@ export default function Login() {
   const emailLabelAnim = React.useRef(new Animated.Value(0)).current;
   const passwordLabelAnim = React.useRef(new Animated.Value(0)).current;
   const [loadingMessage, setLoadingMessage] = useState("");
+  const [forgotVisible, setForgotVisible] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotError, setForgotError] = useState("");
+  const [forgotSuccess, setForgotSuccess] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
 
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    webClientId:
-      "543524631916-7g33rme2mhdek0emrff25agu9d109rjj.apps.googleusercontent.com",
-    androidClientId:
-      "543524631916-7g33rme2mhdek0emrff25agu9d109rjj.apps.googleusercontent.com",
-  });
-
-  // Only true after the user explicitly taps "Sign in with Google"
-  const isAuthInitiated = React.useRef(false);
-
-  // Only handle response if user actually pressed the button
-  React.useEffect(() => {
-    if (!isAuthInitiated.current) return;
-    handleGoogleResponse();
-  }, [response]);
-
-  const handleGoogleResponse = async () => {
-    if (response?.type !== "success") return;
-    const { authentication } = response;
+  const handleGoogleSignIn = async () => {
     try {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      await GoogleSignin.signOut().catch(() => {}); // clear cached account so picker always shows
+      const response = await GoogleSignin.signIn();
+
+      // Only show loading AFTER the user has picked their account
       setLoadingMessage("Signing in with Google...");
       setLoading(true);
 
-      const userInfoRes = await fetch(
-        "https://www.googleapis.com/userinfo/v2/me",
-        { headers: { Authorization: `Bearer ${authentication?.accessToken}` } },
-      );
-      const userInfo = await userInfoRes.json();
+      const user = (response as any).data?.user ?? (response as any).user;
 
-      const backendRes = await fetch(`${API_BASE_URL}/api/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          googleId: userInfo.id,
-          email: userInfo.email,
-          fullName: userInfo.name,
-          profileImage: userInfo.picture,
-        }),
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+
+      let backendRes: Response;
+      try {
+        backendRes = await fetch(`${API_BASE_URL}/api/auth/google`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            googleId: user.id,
+            email: user.email,
+            fullName: user.name,
+            profileImage: user.photo,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
 
       const data = await backendRes.json();
 
@@ -87,9 +88,17 @@ export default function Login() {
         setError(data.message || "Google sign-in failed");
         setLoading(false);
       }
-    } catch {
-      setError("Google sign-in failed. Please try again.");
+    } catch (error: any) {
       setLoading(false);
+      if (error.code === statusCodes.SIGN_IN_CANCELLED) {
+        // user cancelled — do nothing
+      } else if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+        setError("Google Play Services not available on this device");
+      } else if (error.name === "AbortError") {
+        setError("Connection timed out. Please try again.");
+      } else {
+        setError("Google sign-in failed. Please try again.");
+      }
     }
   };
 
@@ -104,7 +113,6 @@ export default function Login() {
       setShowPassword(false);
       setLoading(false);
       setLoadingMessage("");
-      isAuthInitiated.current = false; // clear so stale response never auto-navigates
     }, []),
   );
 
@@ -123,6 +131,35 @@ export default function Login() {
       useNativeDriver: true,
     }).start();
   }, [passwordFocused, password]);
+
+  const handleForgotPassword = async () => {
+    if (!forgotEmail.trim()) {
+      setForgotError("Please enter your email address.");
+      return;
+    }
+    setForgotLoading(true);
+    setForgotError("");
+    setForgotSuccess("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setForgotSuccess("A temporary password has been sent to your email.");
+      } else if (res.status === 404) {
+        setForgotError("No account found with that email. Please register first.");
+      } else {
+        setForgotError(data.message || "Something went wrong.");
+      }
+    } catch {
+      setForgotError("Network error. Please try again.");
+    } finally {
+      setForgotLoading(false);
+    }
+  };
 
   const onLogin = async () => {
     setLoading(true);
@@ -215,9 +252,8 @@ export default function Login() {
 
         <TextInput
           style={styles.input}
-          placeholder={
-            emailFocused ? "Enter your email address..." : "Email Address"
-          }
+          placeholder={emailFocused ? "" : "Enter your email address..."}
+          placeholderTextColor="#aaa"
           value={email}
           onChangeText={(text) => {
             setEmail(text);
@@ -226,6 +262,9 @@ export default function Login() {
           }}
           autoCapitalize="none"
           keyboardType="email-address"
+          autoComplete="username"
+          textContentType="username"
+          importantForAutofill="yes"
           onFocus={() => setEmailFocused(true)}
           onBlur={() => setEmailFocused(false)}
         />
@@ -256,10 +295,9 @@ export default function Login() {
 
         <TouchableOpacity activeOpacity={1} style={styles.passwordWrapper}>
           <TextInput
-            style={styles.passwordInput}
-            placeholder={
-              passwordFocused ? "Enter your password..." : "Password"
-            }
+            style={[styles.passwordInput, { color: "#000" }]}
+            placeholder={passwordFocused ? "" : "Enter your password..."}
+            placeholderTextColor="#aaa"
             value={password}
             onChangeText={(text) => {
               setPassword(text);
@@ -267,6 +305,9 @@ export default function Login() {
               setError("");
             }}
             secureTextEntry={!showPassword}
+            autoComplete="current-password"
+            textContentType="password"
+            importantForAutofill="yes"
             onFocus={() => setPasswordFocused(true)}
             onBlur={() => setPasswordFocused(false)}
           />
@@ -291,6 +332,10 @@ export default function Login() {
         disabled={loading}
       >
         <Text style={styles.buttonText}>Login</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity onPress={() => { setForgotEmail(""); setForgotError(""); setForgotSuccess(""); setForgotVisible(true); }}>
+        <Text style={styles.forgotText}>Forgot password?</Text>
       </TouchableOpacity>
 
       <Text style={styles.footer}>
@@ -325,24 +370,61 @@ export default function Login() {
       </View>
 
       <TouchableOpacity
-        style={[
-          styles.googleButton,
-          (!request || loading) && styles.buttonDisabled,
-        ]}
-        onPress={() => {
-          isAuthInitiated.current = true;
-          promptAsync();
-        }}
-        disabled={!request || loading}
+        style={[styles.googleButton, loading && styles.buttonDisabled]}
+        onPress={handleGoogleSignIn}
+        disabled={loading}
       >
-        <AntDesign
-          name="google"
-          size={20}
-          color="#EA4335"
-          style={styles.googleIcon}
-        />
+        <Svg width={20} height={20} viewBox="0 0 48 48" style={styles.googleIcon}>
+          <Path fill="#EA4335" d="M24 9.5c3.14 0 5.95 1.08 8.17 2.86l6.1-6.1C34.36 3.08 29.45 1 24 1 14.82 1 7.07 6.48 3.64 14.22l7.1 5.52C12.4 13.62 17.73 9.5 24 9.5z"/>
+          <Path fill="#4285F4" d="M46.52 24.5c0-1.64-.15-3.22-.42-4.75H24v9h12.67c-.55 2.98-2.2 5.5-4.67 7.2l7.18 5.58C43.45 37.3 46.52 31.35 46.52 24.5z"/>
+          <Path fill="#FBBC05" d="M10.74 28.26A14.55 14.55 0 0 1 9.5 24c0-1.48.26-2.91.74-4.26l-7.1-5.52A23.93 23.93 0 0 0 0 24c0 3.86.92 7.5 2.55 10.72l8.19-6.46z"/>
+          <Path fill="#34A853" d="M24 47c5.45 0 10.03-1.8 13.37-4.88l-7.18-5.58C28.4 38.1 26.3 38.5 24 38.5c-6.27 0-11.6-4.12-13.26-9.74l-8.19 6.46C6.07 43.52 14.45 47 24 47z"/>
+        </Svg>
         <Text style={styles.googleButtonText}>Sign in with Google</Text>
       </TouchableOpacity>
+
+      {/* FORGOT PASSWORD MODAL */}
+      <Modal visible={forgotVisible} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Image
+              source={require("../../assets/images/trinigo-logo.png")}
+              style={styles.modalLogo}
+            />
+            <Text style={styles.modalTitle}>Forgot Password</Text>
+            <Text style={styles.modalSubtitle}>
+              Enter your email and we&apos;ll send you a temporary password.
+            </Text>
+
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Enter your email address..."
+              placeholderTextColor="#aaa"
+              value={forgotEmail}
+              onChangeText={(t) => { setForgotEmail(t); setForgotError(""); setForgotSuccess(""); }}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+
+            {forgotError ? <Text style={styles.modalError}>{forgotError}</Text> : null}
+            {forgotSuccess ? <Text style={styles.modalSuccess}>{forgotSuccess}</Text> : null}
+
+            <TouchableOpacity
+              style={[styles.modalBtn, forgotLoading && styles.buttonDisabled]}
+              onPress={handleForgotPassword}
+              disabled={forgotLoading}
+            >
+              <Text style={styles.modalBtnText}>
+                {forgotLoading ? "Sending..." : "Send Temporary Password"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={() => setForgotVisible(false)}>
+              <Text style={styles.modalCancel}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <LoadingModal visible={loading} message={loadingMessage} />
     </KeyboardAvoidingView>
@@ -509,5 +591,97 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "600",
     color: "#333",
+  },
+
+  forgotText: {
+    textAlign: "right",
+    color: "#116735",
+    fontWeight: "600",
+    fontSize: 13,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    padding: 24,
+  },
+
+  modalBox: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 24,
+    alignItems: "center",
+  },
+
+  modalLogo: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    resizeMode: "contain",
+    marginBottom: 12,
+  },
+
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#116735",
+    marginBottom: 6,
+  },
+
+  modalSubtitle: {
+    fontSize: 13,
+    color: "#666",
+    textAlign: "center",
+    marginBottom: 16,
+    lineHeight: 18,
+  },
+
+  modalInput: {
+    width: "100%",
+    borderWidth: 1,
+    borderColor: "#116735",
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 15,
+    marginBottom: 10,
+  },
+
+  modalError: {
+    color: "#d9534f",
+    fontSize: 12,
+    marginBottom: 8,
+    textAlign: "center",
+  },
+
+  modalSuccess: {
+    color: "#116735",
+    fontSize: 13,
+    marginBottom: 8,
+    textAlign: "center",
+    fontWeight: "600",
+  },
+
+  modalBtn: {
+    backgroundColor: "#116735",
+    borderRadius: 25,
+    paddingVertical: 13,
+    paddingHorizontal: 24,
+    width: "100%",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+
+  modalBtnText: {
+    color: "#fff",
+    fontWeight: "600",
+    fontSize: 15,
+  },
+
+  modalCancel: {
+    color: "#999",
+    fontSize: 13,
   },
 });

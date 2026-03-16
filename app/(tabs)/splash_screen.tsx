@@ -1,6 +1,8 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { ActivityIndicator, Animated, Image, StyleSheet, View } from "react-native";
+import { API_BASE_URL } from "../../config/api";
 
 export default function SplashScreen() {
   const router = useRouter();
@@ -8,30 +10,39 @@ export default function SplashScreen() {
   const scaleAnim = useRef(new Animated.Value(0.7)).current;
 
   useEffect(() => {
-    const startAnimation = () => {
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          friction: 3,
-          tension: 40,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    };
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 1200,
+        useNativeDriver: true,
+      }),
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        friction: 3,
+        tension: 40,
+        useNativeDriver: true,
+      }),
+    ]).start();
 
-    const navigateToHome = () => {
+    const checkSession = async () => {
+      try {
+        const sessionId = await AsyncStorage.getItem("sessionId");
+        if (sessionId) {
+          const res = await fetch(`${API_BASE_URL}/api/profile/${sessionId}`);
+          if (res.ok) {
+            router.replace("/home");
+            return;
+          }
+          // Session invalid — clear it
+          await AsyncStorage.removeItem("sessionId");
+        }
+      } catch {
+        // Network error — fall through to onboarding
+      }
       router.replace("/onboarding");
     };
 
-    startAnimation();
-
-    const timer = setTimeout(navigateToHome, 10000);
-
+    const timer = setTimeout(checkSession, 1500);
     return () => clearTimeout(timer);
   }, [fadeAnim, scaleAnim, router]);
 
