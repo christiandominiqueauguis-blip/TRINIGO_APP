@@ -47,8 +47,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "4cb077dc-2e08-419a-9005-f92f9fb68d0f"
+        "projectId": "aa68b6d6-6ff0-40d1-a9c5-caac7c699b87"
       }
-    }
+    },
+    "owner": "maurence"
   }
 }

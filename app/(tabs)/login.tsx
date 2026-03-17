@@ -39,10 +39,15 @@ export default function Login() {
   const passwordLabelAnim = React.useRef(new Animated.Value(0)).current;
   const [loadingMessage, setLoadingMessage] = useState("");
   const [forgotVisible, setForgotVisible] = useState(false);
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotError, setForgotError] = useState("");
   const [forgotSuccess, setForgotSuccess] = useState("");
   const [forgotLoading, setForgotLoading] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleGoogleSignIn = async () => {
     try {
@@ -76,7 +81,14 @@ export default function Login() {
         clearTimeout(timeout);
       }
 
-      const data = await backendRes.json();
+      let data: any;
+      try {
+        data = await backendRes.json();
+      } catch (jsonErr: any) {
+        setError(jsonErr?.message || `Server error (${backendRes.status}). Please try again.`);
+        setLoading(false);
+        return;
+      }
 
       if (backendRes.ok) {
         await AsyncStorage.setItem("sessionId", data.sessionId);
@@ -97,7 +109,7 @@ export default function Login() {
       } else if (error.name === "AbortError") {
         setError("Connection timed out. Please try again.");
       } else {
-        setError("Google sign-in failed. Please try again.");
+        setError(error?.message || "Google sign-in failed. Please try again.");
       }
     }
   };
@@ -132,25 +144,64 @@ export default function Login() {
     }).start();
   }, [passwordFocused, password]);
 
-  const handleForgotPassword = async () => {
+  const handleVerifyEmail = async () => {
     if (!forgotEmail.trim()) {
       setForgotError("Please enter your email address.");
       return;
     }
     setForgotLoading(true);
     setForgotError("");
-    setForgotSuccess("");
     try {
-      const res = await fetch(`${API_BASE_URL}/api/forgot-password`, {
+      const res = await fetch(`${API_BASE_URL}/api/verify-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: forgotEmail.trim() }),
       });
       const data = await res.json();
       if (res.ok) {
-        setForgotSuccess("A temporary password has been sent to your email.");
-      } else if (res.status === 404) {
-        setForgotError("No account found with that email. Please register first.");
+        setForgotStep(2);
+      } else {
+        setForgotError(data.message || "Something went wrong.");
+      }
+    } catch {
+      setForgotError("Network error. Please try again.");
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!newPassword.trim() || !confirmPassword.trim()) {
+      setForgotError("Please fill in both password fields.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      setForgotError("Password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setForgotError("Passwords do not match.");
+      return;
+    }
+    setForgotLoading(true);
+    setForgotError("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: forgotEmail.trim(), newPassword }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setForgotSuccess("Password reset successfully! You can now log in.");
+        setTimeout(() => {
+          setForgotVisible(false);
+          setForgotStep(1);
+          setForgotEmail("");
+          setNewPassword("");
+          setConfirmPassword("");
+          setForgotSuccess("");
+        }, 2000);
       } else {
         setForgotError(data.message || "Something went wrong.");
       }
@@ -187,11 +238,20 @@ export default function Login() {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE_URL}/api/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
 
       const data = await response.json();
       if (!response.ok) {
@@ -203,7 +263,7 @@ export default function Login() {
           setPasswordError(data.message || "Login failed");
         }
       } else {
-        console.log("Login success ✅");
+        await AsyncStorage.setItem("sessionId", data.sessionId);
         setLoading(true);
 
         setTimeout(() => {
@@ -211,9 +271,12 @@ export default function Login() {
           router.replace("/home");
         }, 1500);
       }
-    } catch (err) {
-      setError("Network error");
-    } finally {
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        setError("Connection timed out. Check your network.");
+      } else {
+        setError("Network error. Please try again.");
+      }
       setLoading(false);
     }
   };
@@ -391,37 +454,86 @@ export default function Login() {
               source={require("../../assets/images/trinigo-logo.png")}
               style={styles.modalLogo}
             />
-            <Text style={styles.modalTitle}>Forgot Password</Text>
-            <Text style={styles.modalSubtitle}>
-              Enter your email and we&apos;ll send you a temporary password.
-            </Text>
+            <Text style={styles.modalTitle}>Reset Password</Text>
 
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Enter your email address..."
-              placeholderTextColor="#aaa"
-              value={forgotEmail}
-              onChangeText={(t) => { setForgotEmail(t); setForgotError(""); setForgotSuccess(""); }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-
-            {forgotError ? <Text style={styles.modalError}>{forgotError}</Text> : null}
-            {forgotSuccess ? <Text style={styles.modalSuccess}>{forgotSuccess}</Text> : null}
-
-            <TouchableOpacity
-              style={[styles.modalBtn, forgotLoading && styles.buttonDisabled]}
-              onPress={handleForgotPassword}
-              disabled={forgotLoading}
-            >
-              <Text style={styles.modalBtnText}>
-                {forgotLoading ? "Sending..." : "Send Temporary Password"}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity onPress={() => setForgotVisible(false)}>
-              <Text style={styles.modalCancel}>Cancel</Text>
-            </TouchableOpacity>
+            {forgotStep === 1 ? (
+              <>
+                <Text style={styles.modalSubtitle}>
+                  Enter your email address to continue.
+                </Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="Enter your email address..."
+                  placeholderTextColor="#aaa"
+                  value={forgotEmail}
+                  onChangeText={(t) => { setForgotEmail(t); setForgotError(""); }}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+                {forgotError ? <Text style={styles.modalError}>{forgotError}</Text> : null}
+                <TouchableOpacity
+                  style={[styles.modalBtn, forgotLoading && styles.buttonDisabled]}
+                  onPress={handleVerifyEmail}
+                  disabled={forgotLoading}
+                >
+                  <Text style={styles.modalBtnText}>
+                    {forgotLoading ? "Checking..." : "Continue"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setForgotVisible(false); setForgotEmail(""); setForgotError(""); }}>
+                  <Text style={styles.modalCancel}>Cancel</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={styles.modalSubtitle}>
+                  Set a new password for{" "}
+                  <Text style={{ fontWeight: "700", color: "#116735" }}>{forgotEmail}</Text>
+                </Text>
+                <View style={styles.modalPasswordWrapper}>
+                  <TextInput
+                    style={styles.modalPasswordInput}
+                    placeholder="New password..."
+                    placeholderTextColor="#aaa"
+                    value={newPassword}
+                    onChangeText={(t) => { setNewPassword(t); setForgotError(""); }}
+                    secureTextEntry={!showNewPassword}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)}>
+                    <Ionicons name={showNewPassword ? "eye" : "eye-off"} size={20} color="#2e7d32" />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.modalPasswordWrapper}>
+                  <TextInput
+                    style={styles.modalPasswordInput}
+                    placeholder="Confirm new password..."
+                    placeholderTextColor="#aaa"
+                    value={confirmPassword}
+                    onChangeText={(t) => { setConfirmPassword(t); setForgotError(""); }}
+                    secureTextEntry={!showConfirmPassword}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)}>
+                    <Ionicons name={showConfirmPassword ? "eye" : "eye-off"} size={20} color="#2e7d32" />
+                  </TouchableOpacity>
+                </View>
+                {forgotError ? <Text style={styles.modalError}>{forgotError}</Text> : null}
+                {forgotSuccess ? <Text style={styles.modalSuccess}>{forgotSuccess}</Text> : null}
+                <TouchableOpacity
+                  style={[styles.modalBtn, forgotLoading && styles.buttonDisabled]}
+                  onPress={handleResetPassword}
+                  disabled={forgotLoading}
+                >
+                  <Text style={styles.modalBtnText}>
+                    {forgotLoading ? "Saving..." : "Reset Password"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setForgotStep(1); setForgotError(""); setNewPassword(""); setConfirmPassword(""); }}>
+                  <Text style={styles.modalCancel}>Back</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -683,5 +795,23 @@ const styles = StyleSheet.create({
   modalCancel: {
     color: "#999",
     fontSize: 13,
+  },
+
+  modalPasswordWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    borderWidth: 1,
+    borderColor: "#116735",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+  },
+
+  modalPasswordInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 12,
+    color: "#000",
   },
 });
