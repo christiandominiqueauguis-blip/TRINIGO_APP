@@ -1,19 +1,28 @@
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
   Image,
-  ScrollView,
   RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { API_BASE_URL } from "../config/api";
+import { LinearGradient } from "expo-linear-gradient";
+import { API_BASE_URL } from "../../config/api";
 import BottomNav from "../../components/BottomNav";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const EMOJI_MAP: Record<number, { emoji: string; label: string }> = {
+  1: { emoji: "😢", label: "Bad" },
+  2: { emoji: "😟", label: "Poor" },
+  3: { emoji: "😐", label: "Average" },
+  4: { emoji: "😊", label: "Good" },
+  5: { emoji: "🤩", label: "Excellent" },
+};
 
 export default function TouristFeedback() {
   const router = useRouter();
@@ -23,132 +32,164 @@ export default function TouristFeedback() {
   const [averageRating, setAverageRating] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const fetchRatings = async () => {
-  if (!touristSpotId) return;
+    if (!touristSpotId) return;
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/api/tourist-reviews/${touristSpotId}`
+      );
+      const data = await res.json();
+      setAverageRating(parseFloat(data.averageRating) || 0);
+      setReviewCount(data.reviewCount || 0);
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
-  try {
+  useEffect(() => {
+    fetchRatings();
+  }, [touristSpotId]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchRatings();
+    setRefreshing(false);
+  };
+
+  const handleSubmit = async () => {
+    if (!rating) return;
+
+    const userSessionId = (await AsyncStorage.getItem("sessionId")) || "";
+
+    await fetch(`${API_BASE_URL}/api/tourist-reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ touristSpotId, rating, feedback, userSessionId }),
+    });
+
     const res = await fetch(
       `${API_BASE_URL}/api/tourist-reviews/${touristSpotId}`
     );
     const data = await res.json();
+    setAverageRating(parseFloat(data.averageRating) || 0);
+    setReviewCount(data.reviewCount || 0);
 
-    setAverageRating(parseFloat(data.averageRating));
-    setReviewCount(data.reviewCount);
-  } catch (err) {
-    console.error(err);
-  }
-};
-
-useEffect(() => {
-  fetchRatings();
-}, [touristSpotId]);
-
-const onRefresh = async () => {
-  setRefreshing(true);
-  await fetchRatings();
-  setRefreshing(false);
-};
+    setRating(0);
+    setFeedback("");
+    setSubmitted(true);
+    setTimeout(() => setSubmitted(false), 3000);
+  };
 
   return (
     <View style={styles.screen}>
       <ScrollView
-  contentContainerStyle={{ paddingBottom: 100 }}
-  refreshControl={
-    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-  }
->
-        
-        <View style={styles.header}>
-          <Ionicons
-  name="arrow-back"
-  size={24}
-  onPress={() => router.push("/tourist_spots")}
-/>
-          <Text style={styles.headerTitle}>Rating & Feedback</Text>
-        </View>
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
+        {/* HEADER */}
+        <LinearGradient colors={["#0a4d2e", "#116735"]} style={styles.header}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => router.push("/tourist_spots")}
+          >
+            <Ionicons name="arrow-back" size={22} color="#fff" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Rate & Review</Text>
+        </LinearGradient>
 
-        <View style={styles.card}>
-          {image && (
+        {/* SPOT CARD */}
+        <View style={styles.propertyCard}>
+          {image ? (
             <Image
               source={{ uri: `${API_BASE_URL}${image}` }}
-              style={styles.image}
+              style={styles.propertyImage}
             />
+          ) : (
+            <View style={[styles.propertyImage, styles.imagePlaceholder]}>
+              <Ionicons name="location-outline" size={28} color="rgba(255,255,255,0.4)" />
+            </View>
           )}
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>{name}</Text>
-            <Text style={styles.address}>{address}</Text>
+          <View style={styles.propertyInfo}>
+            <Text style={styles.propertyName} numberOfLines={2}>
+              {name}
+            </Text>
+            <View style={styles.propertyAddressRow}>
+              <Ionicons name="location-outline" size={12} color="#4ade80" />
+              <Text style={styles.propertyAddress} numberOfLines={1}>
+                {address}
+              </Text>
+            </View>
+            <View style={styles.currentRatingRow}>
+              <Ionicons name="star" size={13} color="#f5c518" />
+              <Text style={styles.currentRatingText}>
+                {averageRating > 0
+                  ? `${averageRating} · ${reviewCount} reviews`
+                  : "No reviews yet"}
+              </Text>
+            </View>
           </View>
         </View>
 
-        <Text style={{ marginHorizontal: 15, marginBottom: 10 }}>
-          ⭐ {averageRating} ({reviewCount} reviews)
-        </Text>
+        {/* EMOJI RATING */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Your Rating</Text>
+          <Text style={styles.sectionSub}>Tap an emoji to rate</Text>
 
-        <Text style={styles.sectionTitle}>Your Rating</Text>
+          <View style={styles.starsRow}>
+            {[1, 2, 3, 4, 5].map((num) => (
+              <TouchableOpacity
+                key={num}
+                onPress={() => setRating(num)}
+                activeOpacity={0.7}
+                style={[styles.emojiBtn, rating === num && styles.emojiBtnSelected]}
+              >
+                <Text style={styles.emojiText}>{EMOJI_MAP[num].emoji}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
-        <View style={styles.ratingRow}>
-          {[1,2,3,4,5].map(num => (
-            <TouchableOpacity
-              key={num}
-              style={[
-                styles.emoji,
-                rating === num && styles.emojiSelected,
-              ]}
-              onPress={() => setRating(num)}
-            >
-              <Text style={styles.emojiText}>
-                {num === 1 ? "😢" :
-                 num === 2 ? "😟" :
-                 num === 3 ? "😐" :
-                 num === 4 ? "😊" : "🤩"}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          {rating > 0 && (
+            <Text style={styles.ratingLabel}>{EMOJI_MAP[rating].label}</Text>
+          )}
         </View>
 
-        <Text style={styles.sectionTitle}>Detailed Feedback</Text>
+        {/* FEEDBACK TEXT */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Your Feedback</Text>
+          <Text style={styles.sectionSub}>Tell others about your visit</Text>
+          <TextInput
+            style={styles.textArea}
+            placeholder="What was your experience? Was it worth visiting? Any tips for others?"
+            placeholderTextColor="#aaa"
+            multiline
+            numberOfLines={5}
+            value={feedback}
+            onChangeText={setFeedback}
+            textAlignVertical="top"
+          />
+        </View>
 
-        <TextInput
-          style={styles.textArea}
-          placeholder="Share your experience here..."
-          multiline
-          numberOfLines={6}
-          value={feedback}
-          onChangeText={setFeedback}
-        />
+        {/* SUCCESS MESSAGE */}
+        {submitted && (
+          <View style={styles.successBanner}>
+            <Ionicons name="checkmark-circle" size={18} color="#116735" />
+            <Text style={styles.successText}>Review submitted! Thank you.</Text>
+          </View>
+        )}
 
+        {/* SUBMIT */}
         <TouchableOpacity
-          style={styles.submitButton}
-          onPress={async () => {
-  if (!rating) return;
-
-  const userSessionId = await AsyncStorage.getItem("sessionId") || "";
-
-  await fetch(`${API_BASE_URL}/api/tourist-reviews`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      touristSpotId,
-      rating,
-      feedback,
-      userSessionId,
-    }),
-  });
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/tourist-reviews/${touristSpotId}`
-  );
-  const data = await res.json();
-
-  setAverageRating(parseFloat(data.averageRating));
-  setReviewCount(data.reviewCount);
-
-  setRating(0);
-  setFeedback("");
-}}
+          style={[styles.submitBtn, !rating && styles.submitBtnDisabled]}
+          onPress={handleSubmit}
+          disabled={!rating}
         >
-          <Text style={styles.submitText}>Submit Feedback</Text>
+          <Ionicons name="send-outline" size={17} color="#fff" />
+          <Text style={styles.submitBtnText}>Submit Review</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -158,89 +199,201 @@ const onRefresh = async () => {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#f2f2f2" },
+  screen: {
+    flex: 1,
+    backgroundColor: "#f0f4f0",
+  },
+
+  scrollContent: {
+    paddingBottom: 32,
+  },
 
   header: {
     flexDirection: "row",
     alignItems: "center",
     paddingTop: 50,
-    paddingHorizontal: 15,
-    marginBottom: 15,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    gap: 12,
+  },
+
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    justifyContent: "center",
+    alignItems: "center",
   },
 
   headerTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginLeft: 10,
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#fff",
   },
 
-  card: {
+  propertyCard: {
     flexDirection: "row",
     backgroundColor: "#116735",
-    marginHorizontal: 15,
-    borderRadius: 12,
+    margin: 14,
+    borderRadius: 16,
     padding: 12,
-    marginBottom: 20,
+    gap: 12,
+    alignItems: "center",
   },
 
-  image: {
-    width: 80,
-    height: 80,
-    borderRadius: 10,
-    marginRight: 10,
+  propertyImage: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
   },
 
-  title: { fontSize: 16, fontWeight: "bold", color: "white", },
+  imagePlaceholder: {
+    backgroundColor: "rgba(255,255,255,0.1)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
 
-  address: { fontSize: 13, marginTop: 5, color: "yellow", },
+  propertyInfo: {
+    flex: 1,
+    gap: 4,
+  },
+
+  propertyName: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#fff",
+  },
+
+  propertyAddressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+
+  propertyAddress: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.75)",
+    flex: 1,
+  },
+
+  currentRatingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 2,
+  },
+
+  currentRatingText: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.85)",
+    fontWeight: "500",
+  },
+
+  section: {
+    backgroundColor: "#fff",
+    marginHorizontal: 14,
+    marginBottom: 12,
+    borderRadius: 16,
+    padding: 16,
+    elevation: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+  },
 
   sectionTitle: {
-    marginHorizontal: 15,
-    fontSize: 15,
-    fontWeight: "600",
-    marginBottom: 10,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0a2e18",
+    marginBottom: 2,
   },
 
-  ratingRow: {
+  sectionSub: {
+    fontSize: 12,
+    color: "#999",
+    marginBottom: 14,
+  },
+
+  starsRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginHorizontal: 40,
-    marginBottom: 20,
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 8,
   },
 
-  emoji: {
-    backgroundColor: "#e0e0e0",
+  emojiBtn: {
+    backgroundColor: "#f0f0f0",
+    borderRadius: 12,
     padding: 8,
-    borderRadius: 8,
   },
 
-  emojiSelected: {
-    backgroundColor: "#a8d5b5",
+  emojiBtnSelected: {
+    backgroundColor: "#d4edda",
     borderWidth: 2,
     borderColor: "#116735",
   },
 
-  emojiText: { fontSize: 32 },
+  emojiText: {
+    fontSize: 32,
+  },
+
+  ratingLabel: {
+    textAlign: "center",
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#116735",
+    marginTop: 4,
+  },
 
   textArea: {
-    backgroundColor: "#ddd",
-    marginHorizontal: 15,
-    borderRadius: 10,
-    padding: 12,
-    textAlignVertical: "top",
-    marginBottom: 20,
+    backgroundColor: "#f5f5f5",
+    borderRadius: 12,
+    padding: 14,
+    fontSize: 14,
+    color: "#333",
+    minHeight: 110,
+    lineHeight: 22,
   },
 
-  submitButton: {
-    backgroundColor: "#116735",
-    marginHorizontal: 15,
-    paddingVertical: 14,
-    borderRadius: 8,
+  successBanner: {
+    flexDirection: "row",
     alignItems: "center",
+    backgroundColor: "#e8f5e9",
+    marginHorizontal: 14,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: 12,
+    gap: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: "#116735",
   },
 
-  submitText: {
+  successText: {
+    color: "#116735",
+    fontWeight: "600",
+    fontSize: 13,
+  },
+
+  submitBtn: {
+    backgroundColor: "#116735",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 14,
+    paddingVertical: 15,
+    borderRadius: 14,
+    gap: 8,
+  },
+
+  submitBtnDisabled: {
+    opacity: 0.45,
+  },
+
+  submitBtnText: {
     color: "#fff",
-    fontWeight: "bold",
+    fontWeight: "700",
+    fontSize: 16,
   },
 });

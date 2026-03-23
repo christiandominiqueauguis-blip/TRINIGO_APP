@@ -1,4 +1,5 @@
 import {
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -11,7 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Picker } from "@react-native-picker/picker";
 import { useRouter } from "expo-router";
 import React, { useState, useEffect } from "react";
-import { API_BASE_URL } from "../config/api";
+import { API_BASE_URL } from "../../config/api";
 import LoadingModal from "../../components/LoadingModal";
 import { useFocusEffect } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -38,7 +39,11 @@ export default function BasicInfo() {
     setLastName("");
     setExtension("");
     setErrors({});
-  }, [])
+
+    const onBack = () => { router.replace("/login"); return true; };
+    const sub = BackHandler.addEventListener("hardwareBackPress", onBack);
+    return () => sub.remove();
+  }, [router])
 );
 
   const onChange = (field: string, value: string) => {
@@ -53,7 +58,7 @@ export default function BasicInfo() {
 
 const pickImage = async () => {
   const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ImagePicker.MediaTypeOptions.Images,
+    mediaTypes: ["images"],
     quality: 0.7,
   });
 
@@ -133,6 +138,9 @@ setTimeout(() => {
 >
       {/* FIXED HEADER */}
   <View style={styles.header}>
+    <TouchableOpacity style={styles.backBtn} onPress={() => router.replace("/login")}>
+      <Ionicons name="arrow-back" size={24} color="#116735" />
+    </TouchableOpacity>
     <Text style={styles.title}>Create an Account</Text>
   </View>
 
@@ -269,6 +277,12 @@ const styles = StyleSheet.create({
   alignItems: "center",
   paddingTop: 50,
   paddingBottom: 10,
+  position: "relative",
+},
+  backBtn: {
+  position: "absolute",
+  left: 0,
+  top: 50,
 },
   subtitle: { fontSize: 14, color: "#666", marginTop: 5 },
   container: {

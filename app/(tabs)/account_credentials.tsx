@@ -1,4 +1,5 @@
 import {
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -8,8 +9,9 @@ import {
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState, useEffect } from "react";
-import { API_BASE_URL } from "../config/api";
+import { API_BASE_URL } from "../../config/api";
 import LoadingModal from "../../components/LoadingModal";
 import { Modal, ScrollView } from "react-native";
 
@@ -38,7 +40,14 @@ export default function ContactInfo() {
     setAgreePrivacy(false);
     setErrors({});
     setShowPassword(false);
-  }, [])
+
+    const onBack = () => {
+      router.replace({ pathname: "/basic_info" });
+      return true;
+    };
+    const sub = BackHandler.addEventListener("hardwareBackPress", onBack);
+    return () => sub.remove();
+  }, [router])
 );
 
   // =====================
@@ -114,6 +123,9 @@ setTimeout(() => {
 >
   {/* FIXED HEADER */}
   <View style={styles.header}>
+    <TouchableOpacity style={styles.backBtn} onPress={() => router.replace("/basic_info")}>
+      <Ionicons name="arrow-back" size={24} color="#116735" />
+    </TouchableOpacity>
     <Text style={styles.title}>Create an Account</Text>
   </View>
 
@@ -352,6 +364,12 @@ const styles = StyleSheet.create({
   paddingTop: 50,
   paddingBottom: 10,
   marginBottom: 20,
+  position: "relative",
+},
+  backBtn: {
+  position: "absolute",
+  left: 0,
+  top: 50,
 },
   title: { fontSize: 22, fontWeight: "600" },
 
